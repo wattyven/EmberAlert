@@ -19,3 +19,4 @@ __pycache__/
 /pseudo_train.json*
 # Demo videos and frames
 *.mp4
+!docs/*.mp4

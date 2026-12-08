@@ -1,0 +1,18 @@
+{
+ "names": [
+  "Fire",
+  "Smoke",
+  "Ground vehicle"
+ ],
+ "imgsz": 832,
+ "conf_thres": 0.001,
+ "iou_thres": 0.65,
+ "max_det": 100,
+ "pre_nms_topk": 3000,
+ "num_threads": 2,
+ "downscale_interp": "area",
+ "tta_hflip": false,
+ "tta_merge": "nms",
+ "wbf_iou": 0.55,
+ "fold_weight_dq": true
+}

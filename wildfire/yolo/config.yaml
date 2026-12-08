@@ -111,7 +111,7 @@ export:
     target_bytes: 6000000    # then upgrade the most 4-bit-damaged tensors to INT8 while the file stays below this
     fp16_rest: true          # biases etc. stored as FP16
   out_root: ../../submissions                    # ./submissions/<out_name>/ + <out_name>.zip
-  out_name: "yolo_{run}_{imgsz}_{precision}"     # {run} = train.name
+  out_name: "{run}_{imgsz}_{precision}"          # {run} = train.name
   zip: true                  # write <out_name>.zip with the folder CONTENTS (what the upload page wants)
   evaluate: true             # run common/evaluate.py on the val split afterwards
   per_source: true           # also print AP per source (the test set is drawn evenly from sources)
