@@ -134,7 +134,8 @@ Commands run from the repository root. Times are for one RTX 5070 Ti (16 GB) and
    writes `submissions/final_832_int4w/` and its zip. `export.rect=true` gives padding-free (rectangular)
    inputs: 20% faster locally and 11% on the scoring server (430 ms), -0.001 on validation, but -0.003 on the
    leaderboard (0.5056), so the final model keeps square input. Running the 832 model at 896 px
-   (`export.imgsz=896 inference.imgsz=896`) gives 0.4168 on validation, within noise, for 16% more latency.
+   (`export.imgsz=896 inference.imgsz=896`) gives 0.4168 on validation, within noise, for 16% more latency;
+   960 px gives 0.4133.
 7. Optional: `python wildfire/common/kit_check.py submissions/final_832_int4w.zip` runs the organizers'
    `check_submission.py` (starting kit in `Starting Kit/`, not included) on 500 validation images.
 
@@ -171,7 +172,7 @@ labels, run B (the control, the final model) on the original labels. mAP@0.50:0.
 | Stage 2 model (start) | 0.4141 | 0.3299 | 0.3472 | 0.5651 | 0.4093 (0.5508) | 0 / 373 | 0.5048 |
 | Run B, control (**final**) | 0.4161 | 0.3288 | 0.3507 | 0.5688 | 0.4114 (0.5548) | 0 / 373 | **0.5089** |
 | Run A, pseudo-labels | 0.4123 | 0.3274 | 0.3510 | 0.5584 | **0.4172** (0.5732) | **373 / 373** | 0.4652* |
-| Average of A and B | **0.4172** | 0.3301 | 0.3530 | 0.5686 | | 366 / 373 | not submitted |
+| Average of A and B | **0.4172** | 0.3301 | 0.3530 | 0.5686 | 0.4158 (0.5644) | 366 / 373 | not submitted |
 
 \* padding-free input; run B with the same input scored 0.5056.
 
