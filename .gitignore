@@ -1,0 +1,16 @@
+# Dataset and everything derived from it: never committed
+/data/
+/data_clean/
+/data_clean_probe_cache.pkl
+/datasets/
+# Training runs, exported submissions, organizers' starting kit, demo output
+/runs/
+/submissions/
+/Starting Kit/
+demo_out/
+# Pretrained Ultralytics checkpoints downloaded into the repo root (models/ is committed)
+/*.pt
+*.zip
+*.pkl
+__pycache__/
+*.pyc

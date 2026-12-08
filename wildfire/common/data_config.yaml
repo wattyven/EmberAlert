@@ -1,0 +1,95 @@
+# Shared data preparation config.
+# The training pipeline(s) read the dataset this produces, so every model is
+# trained and validated on the *same* split and their mAP numbers are comparable.
+# LOCAL layout (relative paths are resolved against this file's folder, wildfire/common):
+#   ./data        raw dataset (train/, valid/, data.yaml); read-only, never modified
+#   ./data_clean  written by this script (kept OUTSIDE data/ so re-runs don't pick it up)
+
+names: [Fire, Smoke, Ground vehicle]   # index = class id in the cleaned labels
+keep_classes: [0, 1, 2]                # organizer ids to keep; other ids are dropped (not scored)
+
+organizer:
+  name: org                            # prefix added to file names (keeps names unique across sources)
+  images_dir: ../../data               # ./data, searched recursively (__MACOSX is skipped)
+  # "auto": label = image path with its last 'images' folder replaced by 'labels', .txt suffix
+  # (works for images/train + labels/train and train/images + train/labels layouts).
+  # Or give a folder that mirrors images_dir. A missing .txt = image with no objects.
+  labels_dir: auto
+
+output_root: ../../data_clean         # ./data_clean: yolo/{images,labels}/{train,val}, yolo/dataset.yaml, coco/*.json
+link_mode: hardlink                    # no extra disk space on the same NTFS drive; falls back to copy
+workers: 16                            # processes for probing/hashing/resizing (7950X3D: 16 cores)
+# Downscale TRAIN images whose longer side exceeds this, once, during prep (JPEG q95 / PNG).
+# Cuts JPEG decode cost per epoch for big aerial images; val keeps original resolution. null = off.
+# 1280 leaves room for 960/1280 training experiments.
+max_side: 1280
+
+split:
+  # balanced: ~val_per_source images from EVERY source (at most val_max_fraction of it). The hidden test
+  #           set is "drawn evenly from many sources", so this val ranks models the way the test does.
+  #           (The provided train/valid split is ~45% visionnest and leaves many sources out.)
+  # regroup:  pool everything and take val_fraction of the images (proportional to source size).
+  # existing: keep the dataset's own split (images under a val/valid/validation folder).
+  mode: balanced
+  val_per_source: 200                  # balanced: target val images per source
+  val_max_fraction: 0.15               # balanced: never more than this share of a source
+  val_min_source_images: 20            # balanced: smaller sources go to train only
+  val_fraction: 0.15                   # regroup only
+  val_max_images: 10000                # regroup / existing only
+  # Keep at most N evenly spaced train images per group (video/scene). null = keep all.
+  max_per_group: null
+  seed: 0
+  # Images of the same source whose names match up to a trailing frame number never straddle train/val.
+  # Names are first reduced to the scene part (no "<source>__<split>__", no Roboflow "_jpg.rf.<hash>"):
+  # "visionnest_v4__train__fire6_mp4-1013_jpg.rf.0ae8..." -> "fire6_mp4-1013" -> group "fire6_mp4".
+  group_regex: '^(.*?)[-_ .]*(\d+)[-_ .]*$'
+  # A name group bigger than this (a source numbered 1..N, or a very long video) is cut into chunks of
+  # chunk_size consecutive frames, so it can still be split instead of being forced into train.
+  max_group_size: 300
+  chunk_size: 50              # small enough to fit the val quota of a small source (e.g. 74 for 497 images)
+  # Also group exact perceptual-hash duplicates (near-identical frames, the same image in two sources).
+  # Flat images (<= dhash_min_bits or >= 64-dhash_min_bits bits set) and hash values shared by more than
+  # dhash_max_bucket images are collisions, not duplicates: ignored (they chained 117k images together).
+  dedupe_dhash: true
+  dhash_min_bits: 4
+  dhash_max_bucket: 10
+  # Duplicate links merge groups only while the result stays <= this many images: the aggregate sources
+  # (visionnest_*) hold copies of other datasets, and uncapped links chained 252k images from 8 sources
+  # into one group (those sources got no val). Links refused here are handled after the split instead:
+  # train images that duplicate a val image are dropped from train. null = max_group_size.
+  # 150: a group must fit a source's val quota (<= 200 and pick_groups' 10% slack) to be usable for val.
+  dhash_max_group: 150
+
+# Train images with more boxes than this are dropped (val keeps them). The scorer evaluates at most 100
+# detections per image, and mosaics of such images (up to 679 boxes each) made the label assigner allocate
+# several GB per batch. ~0.06% of the train images.
+max_boxes_per_image: 150
+
+# probe results (size, dHash, JPEG integrity) cached by path + size + mtime: re-runs skip the slow probe
+probe_cache: ../../data_clean_probe_cache.pkl
+
+# TIFF handling. "png": decode each TIFF once (8/16-bit, 1-4+ bands -> 8-bit RGB) and store it as
+# lossless PNG, so the YOLO (cv2, training) and PIL (server) loaders see identical pixels; GeoTIFF/16-bit
+# files otherwise decode differently in the two libraries. "keep": link the TIFFs as-is.
+convert_tiff: png
+
+# Write grayscale copies of this fraction of TRAIN images (test set contains some
+# thermal/grayscale images). Copies are real files, labels duplicated. 0 disables.
+gray_copy_fraction: 0.05
+
+# External datasets: training split only (validation stays organizer-only, because
+# the hidden test set looks like the organizer data, not like D-Fire etc.).
+# class_map maps the external dataset's ids to ours; unmapped ids are dropped.
+extra_datasets:
+  - name: dfire
+    enabled: false
+    images_dir: /data/external/dfire/train/images
+    labels_dir: /data/external/dfire/train/labels
+    class_map: {0: 1, 1: 0}            # D-Fire: 0=smoke, 1=fire  (verify against its README)
+    max_images: null                   # cap to keep it from swamping organizer data
+  - name: visdrone_vehicles
+    enabled: false
+    images_dir: /data/external/visdrone_yolo/images
+    labels_dir: /data/external/visdrone_yolo/labels
+    class_map: {3: 2, 4: 2, 5: 2, 8: 2}  # car, van, truck, bus -> ground vehicle (verify ids of your conversion)
+    max_images: 5000

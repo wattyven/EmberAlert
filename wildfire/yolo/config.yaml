@@ -1,0 +1,129 @@
+# YOLO fine-tune pipeline. Every script in this folder reads this file.
+# Relative paths are resolved against this file's folder.
+
+names: [Fire, Smoke, Ground vehicle]          # order = class id; must match common/data_config.yaml
+data_yaml: ../../data_clean/yolo/dataset.yaml # ./data_clean, written by common/prepare_data.py
+
+model:
+  weights: ../../yolo26n.pt  # ./yolo26n.pt (COCO-pretrained); if missing, Ultralytics downloads it
+  # Custom width between n and s: [depth_multiple, width_multiple, max_channels].
+  # Stock scales: n = [0.50, 0.25, 1024], s = [0.50, 0.50, 1024].
+  # NOTE: a custom width loses COCO pretraining for every layer whose shape changes
+  # (Ultralytics prints "Transferred X/Y items").
+  custom_scale: null         # e.g. [0.50, 0.375, 1024]
+  arch: yolo26.yaml          # unscaled architecture file shipped with Ultralytics (used with custom_scale)
+
+# Everything under `train` is passed verbatim to model.train(); any Ultralytics arg works, except
+# max_train_images / max_val_images / sampling / gpu_mem_fraction, which train.py handles itself.
+#
+# PRESET (default, ~3.1 h wall clock): 3 h budget, 100k source-balanced draws per epoch from the FULL
+# train split (~30 epochs at ~290 img/s on a 5070 Ti), 3k-image val after each epoch.
+# Measured (batch 64, live training pipeline): SGD 295 img/s, MuSGD ('auto') 247 img/s.
+# Quick run: --set train.time=1.5 train.epochs=15 train.close_mosaic=2 train.name=<new name>
+train:
+  sampling:
+    enabled: true
+    images_per_epoch: 100000 # draws per epoch (with replacement, fresh every epoch) from all train images
+    alpha: 0.5               # share of draws per source ~ n_source^alpha: 1 = proportional to size (plain
+                             # shuffle; visionnest = 52%), 0 = equal per source; 0.5 = visionnest ~16%
+    max_repeat: 3            # cap: an image of a small source is drawn <= ~3x per epoch on average
+    class_boost: {}          # {class_id: factor}, e.g. {1: 2.0}: inside each source, images with Smoke get 2x the
+                             # draws of the others (source totals unchanged). 326k of 679k train images contain
+                             # smoke; at alpha 0.4, x2 lifts their share of draws 42% -> 49% (vehicles 31% -> 29%)
+  qat: null                  # e.g. {bits: 4, group: 64}: quantization-aware fine-tune for export precision int4w
+                             # (export with export.int4.mse=false so the export uses the trained quantizer)
+  max_train_images: null     # only used when sampling.enabled=false: fixed random subset
+  max_val_images: 3000       # val subset used DURING training; export evaluates the full val set
+  gpu_mem_fraction: 0.9      # hard cap on PyTorch's share of VRAM. On Windows the NVIDIA driver otherwise
+                             # spills into system RAM instead of raising OOM ("sysmem fallback"): a few crowded
+                             # batches then slow EVERY later step ~7x (likely cause of the 37 img/s first run).
+                             # Over the cap, Ultralytics retries the label assignment one image at a time.
+  project: ../../runs/yolo   # ./runs/yolo
+  name: yolo26n_bal_3h       # must be new: train.py refuses to reuse a run folder (use --resume)
+  time: 3.0                  # hours; after every epoch Ultralytics re-fits the epoch count + LR schedule to it
+  epochs: 30                 # starting guess only when `time` is set (sets epoch 1's schedule)
+  patience: 0                # 0 = no early stopping (would cut the time-budgeted schedule short)
+  imgsz: 640
+  batch: 32                  # peak ~5 GB (batch 64: 9.5-12 GB + spikes); nbs=64 -> gradient accumulation x2
+  nbs: 64
+  device: 0                  # CUDA device id(s), e.g. 0 or "0,1"; "cpu" only for smoke tests
+  workers: 12                # loader alone does ~520 img/s with 12, GPU is the limit
+  seed: 0
+  deterministic: false
+  optimizer: SGD             # 'auto' = MuSGD for long runs: ~15% slower here (fixed ~90 ms/step), worth an A/B
+  lr0: 0.01
+  lrf: 0.01
+  momentum: 0.937
+  cos_lr: true
+  close_mosaic: 3            # final epochs without mosaic (~10% of a 30-epoch run)
+  warmup_epochs: 1
+  amp: true
+  cache: false               # 700k images do not fit a RAM cache; each Windows worker would also copy it
+  # augmentation
+  hsv_h: 0.010               # keep hue shifts small: fire/smoke colour is a signal
+  hsv_s: 0.6
+  hsv_v: 0.4
+  degrees: 0.0
+  translate: 0.1
+  scale: 0.5
+  fliplr: 0.5
+  flipud: 0.0
+  mosaic: 1.0
+  mixup: 0.05
+  copy_paste: 0.0
+  # validation during training mirrors the competition
+  conf: 0.001
+  max_det: 100
+  plots: true
+
+export:
+  weights: null              # null -> runs/<train.name>/weights/best.pt
+  imgsz: 640                 # inference size baked into the ONNX graph (square)
+  rect: false                # true: ONNX with dynamic height/width; predict.py scales the long side to imgsz and pads
+                             # only up to a multiple of 32 (no square padding: fewer pixels for non-square images)
+  opset: 17
+  simplify: true
+  end2end: false             # true: YOLO26's NMS-free one-to-one head (1,300,6). false: one-to-many head + NMS in
+                             # predict.py, the head Ultralytics validates with during training. Worth an A/B on val.
+  # One submission folder per entry, each scored on val. int8: every weight op INT8 (~3 MB, counts as INT8 on the
+  # leaderboard); fp16: FP16-stored weights (~5 MB, near-lossless, 0% INT8). Ranking is mAP only: keep the better.
+  # int8w = weight-only INT8 (weights INT8, compute float): on the 3 h model 0.3480 mAP vs fp16 0.3489 and
+  # calibrated int8 0.3409, 2.79 MB, counts as INT8. Calibrated int8 is kept as an option (QDQ activations).
+  precision: [int8w, fp16]   # any of int8w | int8 | int8_fp16 | fp16 | fp32  (see common/onnx_tools.py)
+  int8:
+    calib_images: 300        # from the TRAIN split, spread evenly over sources (keeps val clean)
+    calib_method: MinMax     # MinMax | Entropy | Percentile (Percentile often holds mAP better; compare on val)
+    per_channel: true
+    op_types: [Conv]
+    activation_type: QUInt8
+    weight_type: QInt8
+    # Nodes matching these regexes skip activation quantization (most accuracy-sensitive layers).
+    # Ultralytics names nodes "/model.<layer>/..."; {head} = the detection head's layer index.
+    exclude_node_patterns: ['^/model\.{head}/']
+    # Then store the excluded layers' weights as INT8 too (activations stay float): the model counts
+    # as INT8 under the organizer rule (every Conv/Gemm/MatMul weight INT8) at almost no accuracy cost.
+    weight_only_remaining: true
+    extra_options: {ActivationSymmetric: false, WeightSymmetric: true}
+  int4:                      # precision int4w: for models too big for INT8 (YOLO26s: 10M params = 11 MB INT8)
+    group: 64                # weights per fp16 scale (per output channel, along I*kh*kw)
+    mse: true                # per-group clip search for the lowest squared error
+    keep8_patterns: []       # regexes of weight names forced to INT8
+    target_bytes: 6000000    # then upgrade the most 4-bit-damaged tensors to INT8 while the file stays below this
+    fp16_rest: true          # biases etc. stored as FP16
+  out_root: ../../submissions                    # ./submissions/<out_name>/ + <out_name>.zip
+  out_name: "yolo_{run}_{imgsz}_{precision}"     # {run} = train.name
+  zip: true                  # write <out_name>.zip with the folder CONTENTS (what the upload page wants)
+  evaluate: true             # run common/evaluate.py on the val split afterwards
+  per_source: true           # also print AP per source (the test set is drawn evenly from sources)
+  eval_limit: 0              # 0 = all val images
+
+# Copied into submission/infer.json and read by predict.py at scoring time.
+inference:
+  imgsz: 640                 # must equal export.imgsz
+  conf_thres: 0.001          # keep low-confidence boxes: mAP rewards recall
+  iou_thres: 0.65            # only used for NMS-style outputs or TTA merging
+  max_det: 100
+  pre_nms_topk: 3000
+  num_threads: 2             # server: 2 cores per process
+  downscale_interp: area     # area matches Ultralytics' val-time resize when shrinking
+  tta_hflip: false           # 2x latency; boxes merged with class-wise NMS
