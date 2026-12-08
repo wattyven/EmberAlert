@@ -4,7 +4,7 @@ per-frame detections video_demo.py saved (<out dir>/dets.json). Writes a muted H
 frame (no footer) as JPEGs for a Beamer \\animategraphics embed.
 usage: python compare_video.py <video> <dets A.json> <dets B.json> <out.mp4> <slide frames dir>
            [--conf 0.3] [--stats carframes,carsperframe,fireframes] [--foot "line 1" --foot "line 2"]
-           [--public-a 0.465 --public-b 0.509]
+           [--public-a 0.465 --public-b 0.509] [--title-a "..." --title-b "..."]
 e.g. the Fort McMurray dashcam demo: --stats carframes and two --foot lines on the leaderboard gap."""
 import argparse
 import json
@@ -91,6 +91,8 @@ def main():
     ap.add_argument("--foot", action="append", default=[])
     ap.add_argument("--public-a", default="0.465")
     ap.add_argument("--public-b", default="0.509")
+    ap.add_argument("--title-a", default="Run A: + pseudo-labelled vehicles")
+    ap.add_argument("--title-b", default="Run B: original labels (final model)")
     a = ap.parse_args()
     da, db = json.loads(Path(a.dets_a).read_text()), json.loads(Path(a.dets_b).read_text())
     sa, sb = stats(da, a.conf), stats(db, a.conf)
@@ -101,8 +103,8 @@ def main():
         (lab, va, ta), (_, vb, tb) = sa[key], sb[key]
         parts_a += [("  |  " + lab, GREY), (ta, col(va, vb))]
         parts_b += [("  |  " + lab, GREY), (tb, col(vb, va))]
-    ha = header("Run A: + pseudo-labelled vehicles", parts_a)
-    hb = header("Run B: original labels (final model)", parts_b)
+    ha = header(a.title_a, parts_a)
+    hb = header(a.title_b, parts_b)
     top = np.hstack([ha, np.full((HEAD, GAP, 3), 255, np.uint8), hb])
 
     cap = cv2.VideoCapture(a.video)

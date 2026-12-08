@@ -8,7 +8,7 @@ detector compressed to a 5.9 MiB ONNX file with mixed 4-bit / INT8 weights, runn
 | | |
 |---|---|
 | Architecture | YOLO26s (9.47 M parameters after BN fusion): 66 epochs at 640, then 2 x 18 epochs at 832 |
-| File | `models/final/model.onnx`, 6.14 MB (submission folder 6,155,550 bytes = 5.87 MiB; limit 6 MiB) |
+| File | `models/final/model.onnx`, 5.86 MiB; submission folder 6,155,550 bytes = 5.87 MiB (limit 6 MiB = 6,291,456 bytes) |
 | Weights | 4-bit (one fp16 scale per 64 weights) for most layers, INT8 for layers 1-4, 6, 16 and the head; 99.7% counted as INT8 |
 | Validation, our held-out split (7,278 images, 44 sources) | mAP@0.50:0.95 **0.4161**, mAP@0.50 0.6665 (FP32 before quantization: 0.4188 / 0.6686) |
 | Per class (mAP@0.50:0.95) | Fire 0.329, Smoke 0.351, Ground vehicle 0.569 |
@@ -19,17 +19,18 @@ detector compressed to a 5.9 MiB ONNX file with mixed 4-bit / INT8 weights, runn
 ## Other models we tried: `models/other/`
 
 Each folder is a complete submission (`model.onnx`, `predict.py`, `infer.json`) and runs the same way as the final
-model. mAP@0.50:0.95; validation is our 7,278-image split.
+model. mAP@0.50:0.95; validation is our 7,278-image split. Sizes are the whole submission folder in MiB
+(2^20 bytes), the unit of the 6 MiB limit.
 
-| Folder | Model | Validation | Public | ONNX |
+| Folder | Model | Validation | Public | Size (limit 6 MiB) |
 |---|---|---|---|---|
-| `models/final/` | **final**: YOLO26s, 832 px, mixed 4-bit / INT8, 18 more epochs at 832 | **0.4161** | **0.5089** | 6.14 MB |
-| `nano_640_int8/` | YOLO26n, 640 px, 3 h of training, calibrated INT8 | 0.341 | 0.379 | 2.98 MB |
-| `small_640_qat4bit/` | YOLO26s, 640 px, 4-bit quantization-aware training for the last 10 of 66 epochs | 0.386 | 0.471 | 5.45 MB |
-| `small_640_mixed/` | the same run's best full-precision epoch, mixed 4-bit / INT8, no QAT | 0.407 | 0.488 | 6.20 MB |
-| `small_832_mixed/` | + 18 epochs at 832 px | 0.4141 | 0.5048 | 6.19 MB |
-| `small_832_pseudo_labels/` | + 18 epochs at 832 with pseudo-labelled vehicles ("run A") | 0.4123 | 0.4652* | 6.14 MB |
-| `small_832_average_ab/` | weight average of run A and the final model | 0.4172 | not submitted | 6.14 MB |
+| `models/final/` | **final**: YOLO26s, 832 px, mixed 4-bit / INT8, 18 more epochs at 832 | **0.4161** | **0.5089** | 5.87 MiB |
+| `nano_640_int8/` | YOLO26n, 640 px, 3 h of training, calibrated INT8 | 0.341 | 0.379 | 2.85 MiB |
+| `small_640_qat4bit/` | YOLO26s, 640 px, 4-bit quantization-aware training for the last 10 of 66 epochs | 0.386 | 0.471 | 5.21 MiB |
+| `small_640_mixed/` | the same run's best full-precision epoch, mixed 4-bit / INT8, no QAT | 0.407 | 0.488 | 5.92 MiB |
+| `small_832_mixed/` | + 18 epochs at 832 px | 0.4141 | 0.5048 | 5.93 MiB |
+| `small_832_pseudo_labels/` | + 18 epochs at 832 with pseudo-labelled vehicles ("run A") | 0.4123 | 0.4652* | 5.87 MiB |
+| `small_832_average_ab/` | weight average of run A and the final model | 0.4172 | not submitted | 5.87 MiB |
 
 \* submitted with padding-free input; the final model with the same input scored 0.5056.
 
