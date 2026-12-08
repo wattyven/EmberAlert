@@ -14,3 +14,8 @@ demo_out/
 *.pkl
 __pycache__/
 *.pyc
+# Pseudo-labelled dataset copy and the pseudo-label files (derived from the dataset)
+/data_pl/
+/pseudo_train.json*
+# Demo videos and frames
+*.mp4

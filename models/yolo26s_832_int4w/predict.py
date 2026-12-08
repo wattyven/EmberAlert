@@ -19,7 +19,9 @@ DEFAULTS = {
     "pre_nms_topk": 3000, "num_threads": 2, "downscale_interp": "area", "tta_hflip": False,
     "tta_merge": "nms", "wbf_iou": 0.55,
     "fold_weight_dq": False,  # export.py sets true for weight-only INT8/4-bit models (no quantized activations)
+    "rect": False,  # export.py sets true for dynamic-H/W models: pad only to a multiple of 32, not to a square
 }
+STRIDE = 32
 
 
 def load_model(model_path: str):
@@ -42,15 +44,17 @@ def load_model(model_path: str):
 
 
 # ----------------------------------------------------------------------------- pre-processing
-def letterbox(image, size, downscale_interp="area"):
-    """Ultralytics-style: keep aspect ratio, pad to size x size with 114. Returns img, gain, (padw, padh)."""
+def letterbox(image, size, downscale_interp="area", rect=False):
+    """Ultralytics-style: keep aspect ratio, pad with 114 to size x size, or with rect=True only up to the next
+    multiple of 32 on each side (like Ultralytics' auto=True). Returns img, gain, (padw, padh)."""
     h, w = image.shape[:2]
     r = min(size / h, size / w)
     nw, nh = int(round(w * r)), int(round(h * r))
     if (nw, nh) != (w, h):
         interp = cv2.INTER_AREA if (r < 1 and downscale_interp == "area") else cv2.INTER_LINEAR
         image = cv2.resize(image, (nw, nh), interpolation=interp)
-    dw, dh = (size - nw) / 2, (size - nh) / 2
+    tw, th = ((-(-nw // STRIDE) * STRIDE, -(-nh // STRIDE) * STRIDE) if rect else (size, size))
+    dw, dh = (tw - nw) / 2, (th - nh) / 2
     top, bottom = int(round(dh - 0.1)), int(round(dh + 0.1))
     left, right = int(round(dw - 0.1)), int(round(dw + 0.1))
     image = cv2.copyMakeBorder(image, top, bottom, left, right, cv2.BORDER_CONSTANT, value=(114, 114, 114))
@@ -69,7 +73,8 @@ def to_rgb3(image):
 
 def preprocess(image, cfg, input_name="images"):
     """Also used by export.py for INT8 calibration, so calibration sees exactly what inference sees."""
-    img, gain, pad = letterbox(to_rgb3(image), int(cfg["imgsz"]), cfg.get("downscale_interp", "area"))
+    img, gain, pad = letterbox(to_rgb3(image), int(cfg["imgsz"]), cfg.get("downscale_interp", "area"),
+                               bool(cfg.get("rect", False)))
     x = np.ascontiguousarray(img.transpose(2, 0, 1)[None], dtype=np.float32) / 255.0
     return {input_name: x}, gain, pad
 
