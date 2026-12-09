@@ -29,6 +29,7 @@ model. mAP@0.50:0.95; validation is our 7,278-image split. Sizes are the whole s
 | `small_640_qat4bit/` | YOLO26s, 640 px, 4-bit quantization-aware training for the last 10 of 66 epochs | 0.386 | 0.471 | 5.21 MiB |
 | `small_640_mixed/` | the same run's best full-precision epoch, mixed 4-bit / INT8, no QAT | 0.407 | 0.488 | 5.92 MiB |
 | `small_832_mixed/` | + 18 epochs at 832 px | 0.4141 | 0.5048 | 5.93 MiB |
+| `small_832_run_c/` | the final model + 15 more epochs at 832 with a new sampling seed ("run C") | 0.4175 | 0.5059 | 5.87 MiB |
 | `small_832_pseudo_labels/` | + 18 epochs at 832 with pseudo-labelled vehicles ("run A") | 0.4123 | 0.4652* | 5.87 MiB |
 | `small_832_average_ab/` | weight average of run A and the final model | 0.4172 | not submitted | 5.87 MiB |
 
@@ -36,9 +37,16 @@ model. mAP@0.50:0.95; validation is our 7,278-image split. Sizes are the whole s
 
 The last two find cars next to fires that the final model misses (see [Ground vehicle labels](#ground-vehicle-labels)).
 The leaderboard's labels share that gap, so run A scores 0.040 lower there. The average keeps most of the
-vehicles (cars in 366 of 373 dashcam frames) and scores best on validation, all of the gain in fire (+0.0013) and
-smoke (+0.0023); we did not submit it because run A showed that our validation split understates the leaderboard's
-penalty for those vehicles about 17 times. Use one of them where vehicles near a fire matter.
+vehicles (cars in 366 of 373 dashcam frames) and scores higher on validation than the final model, all of the gain in
+fire (+0.0013) and smoke (+0.0023); we did not submit it because run A showed that our validation split understates
+the leaderboard's penalty for those vehicles about 17 times. Use one of them where vehicles near a fire matter.
+
+Run C continues the final model for 15 epochs with a new sampling seed (the two 832 passes before it drew the same
+image sequence). It gains 0.0014 on validation, with every class slightly up, but scores 0.003 lower on the
+leaderboard: within noise, so the final model stays. Averaging its weights with the final model's gives 0.4149;
+averaging runs A, B and C gives 0.4191, the best on validation, but it finds cars in 69 of 373 dashcam frames, so
+it likely shares part of run A's leaderboard penalty (not included here). Server latency also varies between
+submissions: run C took 568 ms per image against 483 ms for the final model, with the same architecture.
 
 ## Demo videos: run A vs the final model on unseen footage
 
@@ -126,6 +134,8 @@ Commands run from the repository root. Times are for one RTX 5070 Ti (16 GB) and
      train.lr0=0.003 train.lrf=0.033 train.warmup_epochs=0.5 train.warmup_bias_lr=0.003 \
      train.sampling.alpha=0.4 "train.sampling.class_boost={1: 2.0}"
    ```
+   Run C (`small_832_run_c`, not the final model) is the same command from `runs/yolo/final/weights/best.pt`
+   with `train.name=run_c train.epochs=15 train.seed=1` (~4.4 h).
 6. **Export** to the mixed 4-bit / INT8 ONNX submission, scored on the full validation split:
    ```bash
    python wildfire/yolo/export.py --set train.name=final export.imgsz=832 inference.imgsz=832 \
